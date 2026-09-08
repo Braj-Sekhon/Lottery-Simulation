@@ -84,7 +84,7 @@ g++ ./main.cpp -O3
 
 From the tests I've conducted with this project, I've learned about:
 
-**Muli-threading basics**:
+**Multi-threading basics**:
 
 - Multi-threading overhead can backfire drastically.
 - It's about _how_ the multi-threading is implemented using: locks for array manipulation (`std::mutex`), variables made for multi-threading (`std::atomic`), batch updates to mitigate lock contention, and avoid constant spawning of threads at runtime; let loops run _within_ threads not _as_ threads.
