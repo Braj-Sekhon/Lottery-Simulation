@@ -7,6 +7,7 @@
 #include <mutex>
 #include <random>
 #include <thread>
+#include <vector>
 
 using std::atomic, std::lock_guard;
 using std::cout;
@@ -18,14 +19,19 @@ using std::uniform_int_distribution;
 using std::chrono::steady_clock, std::chrono::nanoseconds,
     std::chrono::duration_cast;
 
+using namespace std::chrono_literals;
+
 template <typename fn_type> auto profile(fn_type f) {
   cout << "===TESTING FUNCTION===\n";
   steady_clock sd{};
   auto start = sd.now();
   f();
   auto delta = sd.now() - start;
-  cout << "Result: " << duration_cast<nanoseconds>(delta).count()
-       << " nanoseconds\n";
+  cout << "Result: "
+       << static_cast<double>(
+              duration_cast<std::chrono::milliseconds>(delta).count()) /
+              1000
+       << " seconds\n";
   cout << "===FUNCTION TESTED===\n";
   return delta.count();
 }
@@ -52,7 +58,8 @@ alignas(64) uint8_t randomNumbers[threadCount * 64];
 void listResults() {
   lock_guard<mutex> lock(resultsMutex);
   for (int i = 0; i < numbersInALottery + 1; i++) {
-    print("Drawings with ", i, " match: ", matchResults[i]);
+    print("Drawings with ", i,
+          " match: ", static_cast<unsigned>(matchResults[i]), '\n');
   }
 };
 
@@ -127,26 +134,23 @@ void runLotteryWorker(uint8_t threadNumber = 0) {
 
 int main() {
   std::ios_base::sync_with_stdio(false);
+
+  std::vector<jthread> workers{};
   for (int i = 0; i < threadCount; i++) {
-    jthread(runLotteryWorker, i);
+    workers.emplace_back(runLotteryWorker, i);
   }
 
-  const auto start = std::chrono::steady_clock::now();
-  auto lastPrint = start;
   while (matchReached == false) {
-    auto now = std::chrono::steady_clock::now();
-    if (now - lastPrint > std::chrono::milliseconds(100)) {
-      std::cout << "It has been " << drawings << " drawings.\n";
-      listResults();
-      lastPrint = now;
-    }
+    std::this_thread::sleep_for(100ms);
+    print("It has been ", static_cast<double>(drawings.load()), " drawings.\n");
+    listResults();
   }
-  print("Drawings until win: ", drawings.load(), '\n');
+  print("Drawings until win: ", static_cast<double>(drawings.load()), '\n');
   print("WINNING LOTTERY:");
   for (uint8_t i = 1; i <= maxNumber; i++) {
     const uint64_t iToNum = uint64_t(1) << (i - 1);
     if (winningBits & iToNum) {
-      print(i, ' ');
+      print(static_cast<int>(i), ' ');
     }
   }
   print("!!!\n");
