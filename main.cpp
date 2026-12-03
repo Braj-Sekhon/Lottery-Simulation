@@ -1,4 +1,5 @@
 #include <atomic>
+#include <bitset>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -6,15 +7,18 @@
 #include <iostream>
 #include <mutex>
 #include <random>
+#include <set>
 #include <thread>
 #include <vector>
 
 using std::atomic, std::lock_guard;
+using std::bitset;
 using std::cout;
 using std::jthread;
 using std::mt19937;
 using std::mutex;
 using std::random_device;
+using std::set;
 using std::uniform_int_distribution;
 using std::chrono::steady_clock, std::chrono::nanoseconds,
     std::chrono::duration_cast;
@@ -33,7 +37,9 @@ template <typename fn_type> auto profile(fn_type f) {
               1000
        << " seconds\n";
   cout << "===FUNCTION TESTED===\n";
-  return delta.count();
+  return static_cast<double>(
+             duration_cast<std::chrono::milliseconds>(delta).count()) /
+         1000;
 }
 
 template <typename... T> inline void print(T... args) {
@@ -44,16 +50,11 @@ alignas(64) const uint8_t maxNumber = 49;
 const uint8_t numbersInALottery = 8;
 const uint16_t batching_size = 2500;
 const uint8_t threadCount = 8;
-alignas(64) atomic<uint64_t> winningBits = 0;
+alignas(64) bitset<maxNumber> winningBits{};
 alignas(64) atomic<bool> matchReached{false};
 alignas(64) atomic<uint64_t> drawings{0};
 alignas(64) uint64_t matchResults[numbersInALottery + 1]{};
 alignas(64) mutex resultsMutex;
-
-// Array that is pre-allocated and shared among all threads when generating
-// random numbers; each thread gets 64 bytes to avoid false sharing, meaning
-// some bytes are there simply for padding
-alignas(64) uint8_t randomNumbers[threadCount * 64];
 
 void listResults() {
   lock_guard<mutex> lock(resultsMutex);
@@ -63,17 +64,15 @@ void listResults() {
   }
 };
 
-void randomizeDist(uint64_t *dist, uint8_t threadNumber) {
-  thread_local random_device rd;
-  thread_local mt19937 gen(rd());
-  thread_local uniform_int_distribution<> distrib(1, maxNumber);
+void randomizeDist(bitset<maxNumber> &dist, auto &randomNumbers, auto &gen,
+                   auto &distrib) {
   uint8_t numbersPicked = 0;
-  *dist = 0;
+  dist.reset();
   while (numbersPicked < numbersInALottery) {
     uint8_t randomNumber = distrib(gen);
     bool duplicateFound = false;
     for (int i = 0; i < numbersPicked; ++i) {
-      if (randomNumbers[threadNumber * 64 + i] == randomNumber) {
+      if (randomNumbers[i] == randomNumber) {
         duplicateFound = true;
         break;
       }
@@ -81,19 +80,25 @@ void randomizeDist(uint64_t *dist, uint8_t threadNumber) {
     if (duplicateFound) {
       continue;
     }
-    randomNumbers[threadNumber * 64 + numbersPicked] = randomNumber;
+    randomNumbers[numbersPicked] = randomNumber;
     uint64_t randomBit = (uint64_t)1 << (randomNumber - 1);
-    *dist |= randomBit;
+    dist |= randomBit;
     ++numbersPicked;
   }
 }
 
-uint8_t getMatchingBetween(uint64_t lotto1, uint64_t lotto2) {
-  return std::__popcount(lotto1 & lotto2);
+template <size_t N>
+uint8_t getMatchingBetween(bitset<N> lotto1, bitset<N> lotto2) {
+  return (lotto1 & lotto2).count();
 }
 
-void runLotteryWorker(uint8_t threadNumber = 0) {
-  uint64_t lotto1{0}, lotto2{0};
+void runLotteryWorker() {
+  thread_local random_device rd;
+  thread_local mt19937 gen(rd());
+  thread_local uniform_int_distribution<> distrib(1, maxNumber);
+  thread_local uint8_t randomNumbers[numbersInALottery];
+
+  bitset<maxNumber> lotto1{}, lotto2{};
   unsigned int local_drawings = 0;
   unsigned int local_MatchResults[numbersInALottery + 1]{};
 
@@ -107,8 +112,8 @@ void runLotteryWorker(uint8_t threadNumber = 0) {
   };
 
   while (matchReached == false) {
-    randomizeDist(&lotto1, threadNumber);
-    randomizeDist(&lotto2, threadNumber);
+    randomizeDist(lotto1, randomNumbers, gen, distrib);
+    randomizeDist(lotto2, randomNumbers, gen, distrib);
 
     int numOfMatches = getMatchingBetween(lotto1, lotto2);
     ++local_MatchResults[numOfMatches];
@@ -135,27 +140,35 @@ void runLotteryWorker(uint8_t threadNumber = 0) {
 int main() {
   std::ios_base::sync_with_stdio(false);
 
-  std::vector<jthread> workers{};
-  for (int i = 0; i < threadCount; i++) {
-    workers.emplace_back(runLotteryWorker, i);
-  }
-
-  while (matchReached == false) {
-    std::this_thread::sleep_for(100ms);
-    print("It has been ", static_cast<unsigned long long>(drawings.load()),
-          " drawings.\n");
-    listResults();
-  }
-  print("Drawings until win: ",
-        static_cast<unsigned long long>(drawings.load()), '\n');
-  print("WINNING LOTTERY:");
-  for (uint8_t i = 1; i <= maxNumber; i++) {
-    const uint64_t iToNum = uint64_t(1) << (i - 1);
-    if (winningBits & iToNum) {
-      print(static_cast<int>(i), ' ');
+  auto do_lottery = [&]() {
+    std::vector<jthread> workers{};
+    for (int i = 0; i < threadCount; i++) {
+      workers.emplace_back(runLotteryWorker);
     }
-  }
-  print("!!!\n");
-  listResults();
+
+    while (matchReached == false) {
+      std::this_thread::sleep_for(100ms);
+      print("It has been ", static_cast<unsigned long long>(drawings.load()),
+            " drawings.\n");
+      listResults();
+    }
+    print("Drawings until win: ",
+          static_cast<unsigned long long>(drawings.load()), '\n');
+    print("WINNING LOTTERY:");
+    for (uint8_t i = 1; i <= maxNumber; i++) {
+      const bitset<maxNumber> iToNum = uint64_t(1) << (i - 1);
+      if ((winningBits & iToNum).count() > 0) {
+        print(static_cast<int>(i), ' ');
+      }
+    }
+    print("!!!\n");
+    listResults();
+  };
+
+  auto time_to_win = profile(do_lottery);
+  print("Time to win: ", time_to_win, '\n');
+  print("Drawings: ", static_cast<unsigned long long>(drawings.load()), '\n');
+  print("Computes / s: ", drawings.load() / time_to_win, '\n');
+
   return 0;
 }
