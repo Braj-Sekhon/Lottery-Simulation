@@ -13,7 +13,6 @@ using std::cout;
 using std::jthread;
 using std::mt19937;
 using std::mutex;
-using std::printf;
 using std::random_device;
 using std::uniform_int_distribution;
 using std::chrono::steady_clock, std::chrono::nanoseconds,
@@ -53,7 +52,7 @@ alignas(64) uint8_t randomNumbers[threadCount * 64];
 void listResults() {
   lock_guard<mutex> lock(resultsMutex);
   for (int i = 0; i < numbersInALottery + 1; i++) {
-    printf("Drawings with %u match: %lu\n", i, matchResults[i]);
+    print("Drawings with ", i, " match: ", matchResults[i]);
   }
 };
 
@@ -142,15 +141,15 @@ int main() {
       lastPrint = now;
     }
   }
-  std::cout << "Drawings until win: " << drawings << '\n';
-  printf("WINNING LOTTERY:");
+  print("Drawings until win: ", drawings.load(), '\n');
+  print("WINNING LOTTERY:");
   for (uint8_t i = 1; i <= maxNumber; i++) {
     const uint64_t iToNum = uint64_t(1) << (i - 1);
     if (winningBits & iToNum) {
-      printf("%u ", i);
+      print(i, ' ');
     }
   }
-  printf("!!!\n");
+  print("!!!\n");
   listResults();
   return 0;
 }
