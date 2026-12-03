@@ -10,16 +10,15 @@
 
 using std::atomic, std::lock_guard;
 using std::cout;
+using std::jthread;
 using std::mt19937;
 using std::mutex;
 using std::printf;
 using std::random_device;
-using std::thread;
 using std::uniform_int_distribution;
-
-#include <chrono>
 using std::chrono::steady_clock, std::chrono::nanoseconds,
     std::chrono::duration_cast;
+
 template <typename fn_type> auto profile(fn_type f) {
   cout << "===TESTING FUNCTION===\n";
   steady_clock sd{};
@@ -130,8 +129,7 @@ void runLotteryWorker(uint8_t threadNumber = 0) {
 int main() {
   std::ios_base::sync_with_stdio(false);
   for (int i = 0; i < threadCount; i++) {
-    thread worker(runLotteryWorker, i);
-    worker.detach();
+    jthread(runLotteryWorker, i);
   }
 
   const auto start = std::chrono::steady_clock::now();
