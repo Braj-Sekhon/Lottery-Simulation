@@ -2,12 +2,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <ios>
 #include <iostream>
 #include <mutex>
 #include <random>
 #include <thread>
 
 using std::atomic, std::lock_guard;
+using std::cout;
 using std::mt19937;
 using std::mutex;
 using std::printf;
@@ -15,18 +17,33 @@ using std::random_device;
 using std::thread;
 using std::uniform_int_distribution;
 
+#include <chrono>
+using std::chrono::steady_clock, std::chrono::nanoseconds,
+    std::chrono::duration_cast;
+template <typename fn_type> auto profile(fn_type f) {
+  cout << "===TESTING FUNCTION===\n";
+  steady_clock sd{};
+  auto start = sd.now();
+  f();
+  auto delta = sd.now() - start;
+  cout << "Result: " << duration_cast<nanoseconds>(delta).count()
+       << " nanoseconds\n";
+  cout << "===FUNCTION TESTED===\n";
+  return delta.count();
+}
+
+template <typename... T> inline void print(T... args) {
+  (std::cout << ... << args);
+}
+
 alignas(64) const uint8_t maxNumber = 49;
 const uint8_t numbersInALottery = 8;
 const uint16_t batching_size = 2500;
 const uint8_t threadCount = 8;
-const char padding0[59]{};
 alignas(64) atomic<uint64_t> winningBits = 0;
 alignas(64) atomic<bool> matchReached{false};
-const char padding1[63]{};
 alignas(64) atomic<uint64_t> drawings{0};
-const char padding2[56]{};
 alignas(64) uint64_t matchResults[numbersInALottery + 1]{};
-const char padding3[64 - ((numbersInALottery + 1) * 8) % 64]{};
 alignas(64) mutex resultsMutex;
 
 // Array that is pre-allocated and shared among all threads when generating
@@ -111,6 +128,7 @@ void runLotteryWorker(uint8_t threadNumber = 0) {
 }
 
 int main() {
+  std::ios_base::sync_with_stdio(false);
   for (int i = 0; i < threadCount; i++) {
     thread worker(runLotteryWorker, i);
     worker.detach();
