@@ -142,10 +142,12 @@ int main() {
 
   while (matchReached == false) {
     std::this_thread::sleep_for(100ms);
-    print("It has been ", static_cast<double>(drawings.load()), " drawings.\n");
+    print("It has been ", static_cast<unsigned long long>(drawings.load()),
+          " drawings.\n");
     listResults();
   }
-  print("Drawings until win: ", static_cast<double>(drawings.load()), '\n');
+  print("Drawings until win: ",
+        static_cast<unsigned long long>(drawings.load()), '\n');
   print("WINNING LOTTERY:");
   for (uint8_t i = 1; i <= maxNumber; i++) {
     const uint64_t iToNum = uint64_t(1) << (i - 1);
