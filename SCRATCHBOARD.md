@@ -13,3 +13,10 @@ after% speed: 1.17042506x
 
 64186400 c/s
 % speed to jthreads: 1.12350294x
+
+### added test mode and other template stuff, also relaxed ordering on some drawing loads
+
+before relaxed: 54704595.185996 c/s
+after relaxed: 54318305.268876 c/s
+
+Barely 0 difference, for some reason program is slower than b4 more standardized benchmarks

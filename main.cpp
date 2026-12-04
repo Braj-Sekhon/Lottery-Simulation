@@ -60,19 +60,19 @@ struct LOTTO_SETTINGS {
 struct Lotto_State {
   alignas(64) bitset<LOTTO_SETTINGS::maxNumber> winningBits{};
   alignas(64) atomic<bool> matchReached{false};
-  alignas(64) atomic<uint64_t> drawings{0};
-  alignas(64) uint64_t matchResults[LOTTO_SETTINGS::numbersInALottery + 1]{};
+  alignas(64) atomic<unsigned long long> drawings{0};
+  alignas(
+      64) unsigned long long matchResults[LOTTO_SETTINGS::numbersInALottery +
+                                          1]{};
   alignas(64) mutex resultsMutex;
-};
 
-Lotto_State lotto_state{};
-
-void listResults() {
-  lock_guard<mutex> lock(lotto_state.resultsMutex);
-  for (int i = 0; i < LOTTO_SETTINGS::numbersInALottery + 1; i++) {
-    print("Drawings with ", i,
-          " match: ", static_cast<unsigned>(lotto_state.matchResults[i]), '\n');
-  }
+  void listResults() {
+    lock_guard<mutex> lock(resultsMutex);
+    for (int i = 0; i < LOTTO_SETTINGS::numbersInALottery + 1; i++) {
+      print("Drawings with ", i,
+            " match: ", static_cast<unsigned>(matchResults[i]), '\n');
+    }
+  };
 };
 
 void randomizeDist(bitset<LOTTO_SETTINGS::maxNumber> &dist, auto &randomNumbers,
@@ -99,11 +99,12 @@ void randomizeDist(bitset<LOTTO_SETTINGS::maxNumber> &dist, auto &randomNumbers,
 }
 
 template <size_t N>
-uint8_t getMatchingBetween(bitset<N> lotto1, bitset<N> lotto2) {
+auto getMatchingBetween(bitset<N> lotto1, bitset<N> lotto2) {
   return (lotto1 & lotto2).count();
 }
 
-template <bool test_mode> void runLotteryWorker(int thread_number) {
+template <bool test_mode>
+void runLotteryWorker(Lotto_State &lotto_state, int thread_number) {
   thread_local random_device rd;
   thread_local mt19937 gen(test_mode ? rd() : thread_number);
   thread_local uniform_int_distribution<> distrib(1, LOTTO_SETTINGS::maxNumber);
@@ -115,7 +116,7 @@ template <bool test_mode> void runLotteryWorker(int thread_number) {
   unsigned int local_MatchResults[LOTTO_SETTINGS::numbersInALottery + 1]{};
 
   // Batch
-  auto addToGlobalResult = [&local_MatchResults]() {
+  auto addToGlobalResult = [&local_MatchResults, &lotto_state]() {
     lock_guard<mutex> lock(lotto_state.resultsMutex);
     for (int i = 0; i < LOTTO_SETTINGS::numbersInALottery + 1; i++) {
       lotto_state.matchResults[i] += local_MatchResults[i];
@@ -166,50 +167,54 @@ template <bool test_mode> void runLotteryWorker(int thread_number) {
 }
 
 template <bool test_mode> void run_lottery() {
+  Lotto_State lotto_state{};
   auto time_to_win = profile([&]() {
     std::vector<jthread> workers{};
     for (int i = 0; i < LOTTO_SETTINGS::threadCount; i++) {
-      workers.emplace_back(runLotteryWorker<test_mode>, i);
+      workers.emplace_back(runLotteryWorker<test_mode>, std::ref(lotto_state),
+                           i);
     }
 
     while (lotto_state.matchReached == false) {
       std::this_thread::sleep_for(100ms);
       print("It has been ",
-            static_cast<unsigned long long>(lotto_state.drawings.load()),
+            lotto_state.drawings.load(std::memory_order_relaxed),
             " drawings.\n");
-      listResults();
+      lotto_state.listResults();
     }
     print("Drawings until win: ",
-          static_cast<unsigned long long>(lotto_state.drawings.load()), '\n');
+          lotto_state.drawings.load(std::memory_order_relaxed), '\n');
     print("WINNING LOTTERY:");
-    for (uint8_t i = 1; i <= LOTTO_SETTINGS::maxNumber; i++) {
+    for (auto i = 1; i <= LOTTO_SETTINGS::maxNumber; i++) {
       const bitset<LOTTO_SETTINGS::maxNumber> iToNum = uint64_t(1) << (i - 1);
       if ((lotto_state.winningBits & iToNum).count() > 0) {
-        print(static_cast<int>(i), ' ');
+        print(i, ' ');
       }
     }
     print("!!!\n");
-    listResults();
+    lotto_state.listResults();
   });
   print("Time to win: ", time_to_win, '\n');
-  print("Drawings: ",
-        static_cast<unsigned long long>(lotto_state.drawings.load()), '\n');
-  print("Computes / s: ", lotto_state.drawings.load() / time_to_win, '\n');
+  print("Drawings: ", lotto_state.drawings.load(std::memory_order_relaxed),
+        '\n');
+  print("Computes / s: ",
+        lotto_state.drawings.load(std::memory_order_relaxed) / time_to_win,
+        '\n');
 }
 
 int main(int argc, char *argv[]) {
-  std::ios_base::sync_with_stdio(false);
+  std::ios_base::sync_with_stdio(false); // Decouple C-style I/O
+  cout << std::fixed; // Make prints of doubles not in scientific notation
 
   bool is_test_mode = argc > 1 && string(argv[1]) == "--test"s ? true : false;
 
   print("RUNNING IN TEST MODE: ", is_test_mode);
   cout << std::endl;
 
-  if (is_test_mode) {
+  if (is_test_mode)
     run_lottery<true>();
-  } else {
+  else
     run_lottery<false>();
-  }
 
   return 0;
 }
