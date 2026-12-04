@@ -195,8 +195,10 @@ template <bool test_mode> void run_lottery() {
 int main(int argc, char *argv[]) {
   std::ios_base::sync_with_stdio(false);
 
-  bool is_test_mode =
-      argc > 1 && string(argv[1]) == "--benchmark"s ? true : false;
+  bool is_test_mode = argc > 1 && string(argv[1]) == "--test"s ? true : false;
+
+  print("RUNNING IN TEST MODE: ", is_test_mode);
+  cout << std::endl;
 
   if (is_test_mode) {
     run_lottery<true>();
