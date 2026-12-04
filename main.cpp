@@ -54,7 +54,7 @@ struct LOTTO_SETTINGS {
   static constexpr uint8_t numbersInALottery{8};
   static constexpr uint16_t batchingSize{2500};
   static constexpr uint8_t threadCount{8};
-  static constexpr int benchmarkDrawCount{1'000'000'000};
+  static constexpr int benchmarkDrawCount{100'000'000};
 };
 
 struct Lotto_State {
