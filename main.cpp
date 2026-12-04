@@ -125,7 +125,7 @@ template <bool test_mode> void runLotteryWorker(int thread_number) {
 
   auto get_condition = [&]() {
     if constexpr (test_mode) {
-      return total_local_drawings >= LOTTO_SETTINGS::benchmarkDrawCount;
+      return total_local_drawings < LOTTO_SETTINGS::benchmarkDrawCount;
     } else {
       return not lotto_state.matchReached;
     }
