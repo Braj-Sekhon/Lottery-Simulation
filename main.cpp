@@ -8,6 +8,7 @@
 #include <mutex>
 #include <random>
 #include <set>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -19,11 +20,13 @@ using std::mt19937;
 using std::mutex;
 using std::random_device;
 using std::set;
+using std::string;
 using std::uniform_int_distribution;
 using std::chrono::steady_clock, std::chrono::nanoseconds,
     std::chrono::duration_cast;
 
 using namespace std::chrono_literals;
+using namespace std::string_literals;
 
 template <typename fn_type> auto profile(fn_type f) {
   cout << "===TESTING FUNCTION===\n";
@@ -46,29 +49,38 @@ template <typename... T> inline void print(T... args) {
   (std::cout << ... << args);
 }
 
-alignas(64) const uint8_t maxNumber = 49;
-const uint8_t numbersInALottery = 8;
-const uint16_t batching_size = 2500;
-const uint8_t threadCount = 8;
-alignas(64) bitset<maxNumber> winningBits{};
-alignas(64) atomic<bool> matchReached{false};
-alignas(64) atomic<uint64_t> drawings{0};
-alignas(64) uint64_t matchResults[numbersInALottery + 1]{};
-alignas(64) mutex resultsMutex;
+struct Lotto_Settings {
+  static const uint8_t maxNumber = 49;
+  static const uint8_t numbersInALottery = 8;
+  static const uint16_t batching_size = 2500;
+  static const uint8_t threadCount = 8;
+};
+
+Lotto_Settings LOTTO_SETTINGS{};
+
+struct Lotto_State {
+  alignas(64) bitset<LOTTO_SETTINGS.maxNumber> winningBits{};
+  alignas(64) atomic<bool> matchReached{false};
+  alignas(64) atomic<uint64_t> drawings{0};
+  alignas(64) uint64_t matchResults[LOTTO_SETTINGS.numbersInALottery + 1]{};
+  alignas(64) mutex resultsMutex;
+};
+
+Lotto_State lotto_state{};
 
 void listResults() {
-  lock_guard<mutex> lock(resultsMutex);
-  for (int i = 0; i < numbersInALottery + 1; i++) {
+  lock_guard<mutex> lock(lotto_state.resultsMutex);
+  for (int i = 0; i < LOTTO_SETTINGS.numbersInALottery + 1; i++) {
     print("Drawings with ", i,
-          " match: ", static_cast<unsigned>(matchResults[i]), '\n');
+          " match: ", static_cast<unsigned>(lotto_state.matchResults[i]), '\n');
   }
 };
 
-void randomizeDist(bitset<maxNumber> &dist, auto &randomNumbers, auto &gen,
-                   auto &distrib) {
+void randomizeDist(bitset<LOTTO_SETTINGS.maxNumber> &dist, auto &randomNumbers,
+                   auto &gen, auto &distrib) {
   uint8_t numbersPicked = 0;
   dist.reset();
-  while (numbersPicked < numbersInALottery) {
+  while (numbersPicked < LOTTO_SETTINGS.numbersInALottery) {
     uint8_t randomNumber = distrib(gen);
     bool duplicateFound = false;
     for (int i = 0; i < numbersPicked; ++i) {
@@ -95,38 +107,38 @@ uint8_t getMatchingBetween(bitset<N> lotto1, bitset<N> lotto2) {
 void runLotteryWorker() {
   thread_local random_device rd;
   thread_local mt19937 gen(rd());
-  thread_local uniform_int_distribution<> distrib(1, maxNumber);
-  thread_local uint8_t randomNumbers[numbersInALottery];
+  thread_local uniform_int_distribution<> distrib(1, LOTTO_SETTINGS.maxNumber);
+  thread_local uint8_t randomNumbers[LOTTO_SETTINGS.numbersInALottery];
 
-  bitset<maxNumber> lotto1{}, lotto2{};
+  bitset<LOTTO_SETTINGS.maxNumber> lotto1{}, lotto2{};
   unsigned int local_drawings = 0;
-  unsigned int local_MatchResults[numbersInALottery + 1]{};
+  unsigned int local_MatchResults[LOTTO_SETTINGS.numbersInALottery + 1]{};
 
   // Batch
   auto addToGlobalResult = [&local_MatchResults]() {
-    lock_guard<mutex> lock(resultsMutex);
-    for (int i = 0; i < numbersInALottery + 1; i++) {
-      matchResults[i] += local_MatchResults[i];
+    lock_guard<mutex> lock(lotto_state.resultsMutex);
+    for (int i = 0; i < LOTTO_SETTINGS.numbersInALottery + 1; i++) {
+      lotto_state.matchResults[i] += local_MatchResults[i];
       local_MatchResults[i] = 0;
     }
   };
 
-  while (matchReached == false) {
+  while (lotto_state.matchReached == false) {
     randomizeDist(lotto1, randomNumbers, gen, distrib);
     randomizeDist(lotto2, randomNumbers, gen, distrib);
 
     int numOfMatches = getMatchingBetween(lotto1, lotto2);
     ++local_MatchResults[numOfMatches];
     ++local_drawings;
-    if (local_drawings >= batching_size) {
-      drawings += batching_size;
+    if (local_drawings >= LOTTO_SETTINGS.batching_size) {
+      lotto_state.drawings += LOTTO_SETTINGS.batching_size;
       addToGlobalResult();
-      local_drawings -= batching_size;
+      local_drawings -= LOTTO_SETTINGS.batching_size;
     }
 
-    if (numOfMatches == numbersInALottery) {
-      winningBits = lotto1 | lotto2;
-      matchReached = true;
+    if (numOfMatches == LOTTO_SETTINGS.numbersInALottery) {
+      lotto_state.winningBits = lotto1 | lotto2;
+      lotto_state.matchReached = true;
       break;
     }
   }
@@ -134,41 +146,45 @@ void runLotteryWorker() {
   // remaining local drawings and results because they're batched otherwise so
   // this is an accurate count
   addToGlobalResult();
-  drawings += local_drawings;
+  lotto_state.drawings += local_drawings;
 }
 
-int main() {
+int main(int argc, char *argv[]) {
   std::ios_base::sync_with_stdio(false);
 
   auto do_lottery = [&]() {
     std::vector<jthread> workers{};
-    for (int i = 0; i < threadCount; i++) {
+    for (int i = 0; i < LOTTO_SETTINGS.threadCount; i++) {
       workers.emplace_back(runLotteryWorker);
     }
 
-    while (matchReached == false) {
+    while (lotto_state.matchReached == false) {
       std::this_thread::sleep_for(100ms);
-      print("It has been ", static_cast<unsigned long long>(drawings.load()),
+      print("It has been ",
+            static_cast<unsigned long long>(lotto_state.drawings.load()),
             " drawings.\n");
       listResults();
     }
     print("Drawings until win: ",
-          static_cast<unsigned long long>(drawings.load()), '\n');
+          static_cast<unsigned long long>(lotto_state.drawings.load()), '\n');
     print("WINNING LOTTERY:");
-    for (uint8_t i = 1; i <= maxNumber; i++) {
-      const bitset<maxNumber> iToNum = uint64_t(1) << (i - 1);
-      if ((winningBits & iToNum).count() > 0) {
+    for (uint8_t i = 1; i <= LOTTO_SETTINGS.maxNumber; i++) {
+      const bitset<LOTTO_SETTINGS.maxNumber> iToNum = uint64_t(1) << (i - 1);
+      if ((lotto_state.winningBits & iToNum).count() > 0) {
         print(static_cast<int>(i), ' ');
       }
     }
     print("!!!\n");
     listResults();
   };
+  if (argc > 1 && string(argv[1]) == "--benchmark"s) {
+  }
 
   auto time_to_win = profile(do_lottery);
   print("Time to win: ", time_to_win, '\n');
-  print("Drawings: ", static_cast<unsigned long long>(drawings.load()), '\n');
-  print("Computes / s: ", drawings.load() / time_to_win, '\n');
+  print("Drawings: ",
+        static_cast<unsigned long long>(lotto_state.drawings.load()), '\n');
+  print("Computes / s: ", lotto_state.drawings.load() / time_to_win, '\n');
 
   return 0;
 }
