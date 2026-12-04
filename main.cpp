@@ -158,6 +158,11 @@ template <bool test_mode> void runLotteryWorker(int thread_number) {
   // this is an accurate count
   addToGlobalResult();
   lotto_state.drawings += local_drawings;
+  if constexpr (test_mode) {
+    if (lotto_state.drawings.load() >=
+        LOTTO_SETTINGS::benchmarkDrawCount * LOTTO_SETTINGS::threadCount)
+      lotto_state.matchReached.store(true);
+  }
 }
 
 template <bool test_mode> void run_lottery() {
