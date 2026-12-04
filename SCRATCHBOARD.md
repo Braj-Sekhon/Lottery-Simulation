@@ -19,4 +19,4 @@ after% speed: 1.17042506x
 before relaxed: 54704595.185996 c/s
 after relaxed: 54318305.268876 c/s
 
-Barely 0 difference, for some reason program is slower than b4 more standardized benchmarks
+Barely 0 difference, for some reason program is slower than b4 more standardized benchmarks; will write off for now and focus on cleaning up the code
