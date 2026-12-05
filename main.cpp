@@ -112,7 +112,6 @@ void runLotteryWorker(Lotto_State &lotto_state, int thread_number) {
 
   bitset<LOTTO_SETTINGS::maxNumber> lotto1{}, lotto2{};
   unsigned int local_drawings{0};
-  unsigned int total_local_drawings{0};
   unsigned int local_MatchResults[LOTTO_SETTINGS::numbersInALottery + 1]{};
 
   // Batch
@@ -126,7 +125,8 @@ void runLotteryWorker(Lotto_State &lotto_state, int thread_number) {
 
   auto get_condition = [&]() {
     if constexpr (test_mode) {
-      return total_local_drawings < LOTTO_SETTINGS::benchmarkDrawCount;
+      return lotto_state.drawings.load(std::memory_order_relaxed) <
+             LOTTO_SETTINGS::benchmarkDrawCount * LOTTO_SETTINGS::threadCount;
     } else {
       return not lotto_state.matchReached;
     }
@@ -139,7 +139,6 @@ void runLotteryWorker(Lotto_State &lotto_state, int thread_number) {
     int numOfMatches = getMatchingBetween(lotto1, lotto2);
     ++local_MatchResults[numOfMatches];
     ++local_drawings;
-    ++total_local_drawings;
     if (local_drawings >= LOTTO_SETTINGS::batchingSize) {
       lotto_state.drawings += LOTTO_SETTINGS::batchingSize;
       addToGlobalResult();
